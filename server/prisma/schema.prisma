@@ -1,0 +1,209 @@
+// ─────────────────────────────────────────────────────────────
+// Creator Monetization Dashboard — database schema (PostgreSQL)
+// ─────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Enums ────────────────────────────────────────────────────
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Platform {
+  YOUTUBE
+  FACEBOOK
+  INSTAGRAM
+  ADSENSE
+}
+
+enum ConnectionStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  ERROR
+}
+
+enum ConversationStatus {
+  OPEN
+  CLOSED
+}
+
+// ── Users & auth ─────────────────────────────────────────────
+
+model User {
+  id               String   @id @default(cuid())
+  email            String   @unique
+  passwordHash     String
+  name             String
+  role             Role     @default(USER)
+  emailVerifiedAt  DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  connections      PlatformConnection[]
+  snapshots        MetricSnapshot[]
+  earnings         EarningRecord[]
+  conversations    Conversation[]
+  messages         Message[]
+  refreshTokens    RefreshToken[]
+  emailTokens      EmailVerificationToken[]
+  resetTokens      PasswordResetToken[]
+  auditLogs        AuditLog[]
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+// ── Platform connections (encrypted OAuth tokens) ────────────
+
+model PlatformConnection {
+  id             String           @id @default(cuid())
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform       Platform
+  accountId      String?
+  accountName    String?
+  accessTokenEnc String
+  refreshTokenEnc String?
+  tokenExpiresAt DateTime?
+  scopes         Json?
+  status         ConnectionStatus @default(ACTIVE)
+  lastSyncAt     DateTime?
+  lastError      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  snapshots      MetricSnapshot[]
+  earnings       EarningRecord[]
+
+  @@unique([userId, platform, accountId])
+  @@index([userId, platform])
+  @@index([status])
+}
+
+// ── Persistent metrics history ───────────────────────────────
+
+model MetricSnapshot {
+  id           String             @id @default(cuid())
+  userId       String
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connectionId String
+  connection   PlatformConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  platform     Platform
+  // The day this snapshot represents (null => current point-in-time)
+  periodStart DateTime?
+  // Normalized metrics: { followers, views, impressions, ... }
+  data         Json
+  syncedAt     DateTime           @default(now())
+
+  @@index([userId, platform, syncedAt])
+  @@index([userId, periodStart])
+}
+
+// ── Earnings history ─────────────────────────────────────────
+
+model EarningRecord {
+  id           String             @id @default(cuid())
+  userId       String
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connectionId String
+  connection   PlatformConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  platform     Platform
+  date         DateTime           // day granularity (UTC)
+  amount       Decimal            @db.Decimal(14, 2)
+  currency     String             @default("USD")
+  source       String             // e.g. "adsense_report", "youtube_analytics"
+  metadata     Json?
+  createdAt    DateTime           @default(now())
+
+  @@unique([connectionId, date, source])
+  @@index([userId, date])
+  @@index([userId, platform, date])
+}
+
+// ── Chat ─────────────────────────────────────────────────────
+
+model Conversation {
+  id               String             @id @default(cuid())
+  userId           String
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status           ConversationStatus @default(OPEN)
+  unreadForUser    Int                @default(0)
+  unreadForAdmin   Int                @default(0)
+  lastMessageAt    DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  messages         Message[]
+
+  @@index([userId])
+  @@index([status, updatedAt])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  body           String       @db.VarChar(4000)
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+// ── Audit log ────────────────────────────────────────────────
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+}

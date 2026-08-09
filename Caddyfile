@@ -1,0 +1,29 @@
+# Caddy reverse proxy for the CreatorPulse stack.
+# APP_DOMAIN is injected from docker-compose (.env). Use a real domain
+# for automatic HTTPS; "localhost" stays on plain HTTP for local testing.
+
+# Explicit http:// keeps Caddy on plain port 80 while there is no domain
+# (Caddy can't auto-HTTPS bare IPs, and a bare hostname would 308-redirect to
+# a self-signed https site). When you add a domain, use the bare hostname here
+# and Caddy issues Let's Encrypt certs automatically.
+http://{$APP_DOMAIN} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy server:8080
+	}
+
+	handle /socket.io/* {
+		reverse_proxy server:8080
+	}
+
+	handle {
+		reverse_proxy client:80
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}

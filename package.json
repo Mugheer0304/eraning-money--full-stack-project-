@@ -1,0 +1,19 @@
+{
+  "name": "creator-monetization-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cross-platform creator monetization dashboard — tracks earnings & analytics across YouTube, Facebook, Instagram and Google AdSense.",
+  "scripts": {
+    "setup": "npm --prefix server install && npm --prefix client install",
+    "dev:infra": "docker compose -f docker-compose.dev.yml up -d",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "test": "npm --prefix server test && npm --prefix client test",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "start": "npm --prefix server run start"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
